@@ -348,15 +348,27 @@ body.ui-hidden #multiSendModal { display: none !important; }
 .empty-hint { font-size: 12px; color: var(--text-muted); }
 
 /* 日期分隔 */
-.date-separator {
+/* 跨天分隔：居中淡虚线（JS 在跨天处插入 .day-divider） */
+.day-divider {
   display: flex; align-items: center; justify-content: center;
-  margin: 12px 0 8px;
+  margin: 16px 0 10px;
 }
-.date-separator span {
-  font-size: 11px;
-  color: var(--chat-aux-color, var(--text-muted));
+.day-divider::before {
+  content: '';
+  width: 62%;
+  border-top: 1px dashed var(--text-muted);
+  opacity: 0.38;
+}
+/* 当天间隔分隔：居中时间小气泡（间隔≥10分钟插入，显示后一条消息的时刻） */
+.time-sep {
+  display: flex; align-items: center; justify-content: center;
+  margin: 10px 0 6px;
+}
+.time-sep span {
+  font-size: 10px;
+  color: var(--text-muted);
   background: var(--surface);
-  padding: 3px 12px;
+  padding: 2px 10px;
   border-radius: var(--radius-full);
 }
 /* 加载更多提示（顶部） */
@@ -1766,13 +1778,15 @@ body.ui-hidden #multiSendModal { display: none !important; }
 .letter-item-preview { font-size: 13px; color: var(--text-secondary); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .letter-item-reply-tag { font-size: 11px; color: var(--accent); margin-left: 4px; }
 .letter-item-unread-dot { position: absolute; top: 10px; right: 12px; width: 8px; height: 8px; background: #ff3b30; border-radius: 50%; }
-.letter-item-fav-icon { position: absolute; right: 12px; bottom: 12px; width: 18px; height: 18px; opacity: 0; transition: opacity 0.2s; }
-.letter-item.fav-active .letter-item-fav-icon { opacity: 1; }
-.letter-item.show-fav .letter-item-fav-icon { opacity: 0.8; }
+/* 图标隐藏时禁止点击：只降透明度的话元素仍占位可点，
+   会出现"没显示删除键、点那个位置却弹出删除确认"的误触 */
+.letter-item-fav-icon { position: absolute; right: 12px; bottom: 12px; width: 18px; height: 18px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+.letter-item.fav-active .letter-item-fav-icon { opacity: 1; pointer-events: auto; }
+.letter-item.show-fav .letter-item-fav-icon { opacity: 0.8; pointer-events: auto; }
 .letter-item-fav-icon.active { fill: #ff3b30; color: #ff3b30; }
 /* 删除图标（小垃圾桶）：紧挨收藏图标左侧，长按后显示，再次长按隐藏 */
-.letter-item-del-icon { position: absolute; right: 36px; bottom: 12px; width: 18px; height: 18px; opacity: 0; transition: opacity 0.2s; color: var(--text-muted); }
-.letter-item.show-fav .letter-item-del-icon { opacity: 0.8; }
+.letter-item-del-icon { position: absolute; right: 36px; bottom: 12px; width: 18px; height: 18px; opacity: 0; transition: opacity 0.2s; color: var(--text-muted); pointer-events: none; }
+.letter-item.show-fav .letter-item-del-icon { opacity: 0.8; pointer-events: auto; }
 .letter-item-del-icon:active { color: #ff3b30; }
 
 .letter-empty { text-align: center; color: var(--text-muted); padding: 40px 20px; font-size: 13px; line-height: 1.8; }

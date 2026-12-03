@@ -544,12 +544,9 @@ window.LoveChat = window.LoveChat || {};
       // 只渲染最近 _renderBatch 条；若总条数更少则全量渲染
       const start = Math.max(0, h.length - this._renderBatch);
       this._loadedCount = h.length - start;
-      let lastDate = '';
+      // 消息间隔分隔（跨天淡虚线 / 当天间隔≥10分钟时间气泡）由 _renderMessage 内部统一处理
       for (let i = start; i < h.length; i++) {
-        const m = h[i];
-        const ds = this._fmtDate(m.time);
-        if (ds !== lastDate) { this._renderDateSep(ds); lastDate = ds; }
-        this._renderMessage(m, false);
+        this._renderMessage(h[i], false);
       }
       // 仍有更早历史 → 顶部插入"向上滚动加载更多"提示
       if (start > 0) this._renderLoadMoreIndicator(false);
@@ -640,12 +637,8 @@ window.LoveChat = window.LoveChat || {};
         // 渲染新批次到 DocumentFragment，避免多次 reflow
         this._removeLoadMoreIndicator();
         const frag = document.createDocumentFragment();
-        let lastDate = '';
         for (let i = newStart; i < newStart + newCount; i++) {
-          const m = h[i];
-          const ds = this._fmtDate(m.time);
-          if (ds !== lastDate) { this._renderDateSep(ds, frag); lastDate = ds; }
-          this._renderMessage(m, false, frag);
+          this._renderMessage(h[i], false, frag);
         }
         if (newStart > 0) {
           const indicator = document.createElement('div');
@@ -696,21 +689,46 @@ window.LoveChat = window.LoveChat || {};
         scroll.classList.remove('align-top');
       }
     },
-    _renderDateSep(ds, container = null) {
-      const s = document.createElement('div'); s.className = 'date-separator';
-      s.innerHTML = `<span>${esc(ds)}</span>`;
-      (container || this.el.messagesScroll).appendChild(s);
+    /* 消息间隔分隔（每条消息渲染前统一调用）：
+     *  与上一条消息不隔天  → 不显示任何东西
+     *  跨天               → 居中淡虚线（day-divider）
+     *  同天但间隔≥10分钟   → 居中时间小气泡（time-sep，显示后一条消息的时刻）
+     *  两者互斥：跨天只出虚线，不再连着出气泡。
+     *  注意：需各消息行（含 拍一拍/抉择/信件）带 dataset.time 才能找到"上一条" */
+    _appendGapIfNeeded(container, time) {
+      if (time == null) return;
+      // 从容器末尾往前找上一条消息行（跳过分隔元素/加载指示等无 time 的节点）
+      let prev = container.lastElementChild;
+      while (prev && !prev.dataset.time) prev = prev.previousElementSibling;
+      if (!prev) return;
+      const prevTime = parseInt(prev.dataset.time, 10);
+      if (isNaN(prevTime)) return;
+      const a = new Date(prevTime), b = new Date(time);
+      const sameDay = a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+      if (!sameDay) {
+        const s = document.createElement('div');
+        s.className = 'day-divider';
+        container.appendChild(s);
+      } else if (time - prevTime >= 10 * 60 * 1000) {
+        const p = (n) => String(n).padStart(2, '0');
+        const s = document.createElement('div');
+        s.className = 'time-sep';
+        s.innerHTML = `<span>${p(b.getHours())}:${p(b.getMinutes())}</span>`;
+        container.appendChild(s);
+      }
     },
     _renderMessage(msg, animate = true, container = null) {
       // 首条消息：隐藏空状态
       if (this.el.emptyState) this.el.emptyState.style.display = 'none';
+      // 间隔分隔：跨天淡虚线 / 当天间隔≥10分钟时间气泡（所有消息类型统一）
+      this._appendGapIfNeeded(container || this.el.messagesScroll, msg.time);
       if (msg.kind === 'pat') { this._renderPatMessage(msg, animate, container); this._updateMessagesLayout(); return; }
       if (msg.kind === 'choice') { this._renderChoiceMessage(msg, animate, container); this._updateMessagesLayout(); return; }
       if (msg.kind === 'letter') { this._renderLetterMessage(msg, animate, container); this._updateMessagesLayout(); return; }
       const row = document.createElement('div');
       row.className = 'msg-row ' + msg.role;
       row.dataset.id = msg.id;
-      // 我和对方都显示头像（支持 emoji 字符串 / {url,crop} 对象）
+      row.dataset.time = msg.time; // 供间隔分隔（_appendGapIfNeeded）找上一条消息
       const av = msg.role === 'partner' ? LC.config.partner.avatar : LC.config.user.avatar;
       const isPhoto = av && typeof av === 'object';
       const avatarHTML = this._avatarHTML(av);
@@ -891,6 +909,7 @@ window.LoveChat = window.LoveChat || {};
       const row = document.createElement('div');
       row.className = 'msg-row ' + msg.role;
       row.dataset.id = msg.id;
+      row.dataset.time = msg.time; // 供间隔分隔（_appendGapIfNeeded）找上一条消息
       const av = msg.role === 'partner' ? LC.config.partner.avatar : LC.config.user.avatar;
       const isPhoto = av && typeof av === 'object';
       const avatarHTML = this._avatarHTML(av);
@@ -953,6 +972,7 @@ window.LoveChat = window.LoveChat || {};
       const row = document.createElement('div');
       row.className = 'msg-row ' + msg.role;
       row.dataset.id = msg.id;
+      row.dataset.time = msg.time; // 供间隔分隔（_appendGapIfNeeded）找上一条消息
       const av = msg.role === 'partner' ? LC.config.partner.avatar : LC.config.user.avatar;
       const isPhoto = av && typeof av === 'object';
       const avatarHTML = this._avatarHTML(av);
@@ -981,6 +1001,7 @@ window.LoveChat = window.LoveChat || {};
       const row = document.createElement('div');
       row.className = 'msg-row pat';
       row.dataset.id = msg.id;
+      row.dataset.time = msg.time; // 供间隔分隔（_appendGapIfNeeded）找上一条消息
       // 拍一拍作为系统消息样式字卡：直接显示字卡文字内容，不再拼成"X 拍了拍 Y"句子
       // 前缀标志区分我/他（用户在"个性化"里设置 patMarkMe / patMarkPartner）
       const mark = msg.role === 'me' ? (LC.config.patMarkMe || '') : (LC.config.patMarkPartner || '');
@@ -3925,9 +3946,6 @@ window.LoveChat = window.LoveChat || {};
       const p = (n) => String(n).padStart(2, '0');
       return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
     },
-    _fmtDate(ts) { const d = new Date(ts), t = new Date(), y = new Date(); y.setDate(y.getDate()-1);
-      const same = (a,b) => a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
-      if (same(d,t)) return '今天'; if (same(d,y)) return '昨天'; return `${d.getMonth()+1}月${d.getDate()}日`; },
     _dateStr() { const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); },
 
     /* ============ 信件投递 ============ */

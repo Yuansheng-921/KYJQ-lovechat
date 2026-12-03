@@ -355,7 +355,7 @@ body.ui-hidden #multiSendModal { display: none !important; }
 }
 .day-divider::before {
   content: '';
-  width: 62%;
+  width: 100%;
   border-top: 1px dashed var(--text-muted);
   opacity: 0.38;
 }

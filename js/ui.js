@@ -1661,9 +1661,13 @@ window.LoveChat = window.LoveChat || {};
         : ['全部字卡', '未分类字卡', ...LC.CardLibrary.getAllCategories(mod).filter(c => c !== '未分类')];
       const chips = $('#catChips');
       if (!chips) return;
-      const disabled = this._getDisabledWordCats();
+      // 长按禁用分类：主字卡 / 限制字卡 / 系统拼词（八大固定分类）三个模块支持
+      const canToggleMod = (mod === 'main' || mod === 'restricted' || isSys);
+      // "全部字卡"/"未分类字卡"聚合视图不可禁用；系统拼词只允许八大固定分类
+      const canToggleCat = (c) => isSys ? LC.WORD_SYS_CATS.includes(c) : (c !== '全部字卡' && c !== '未分类字卡');
+      const disabled = this._getDisabledCats(mod);
       chips.innerHTML = cats.map(c => {
-        const dis = isSys && disabled.has(c);
+        const dis = canToggleMod && canToggleCat(c) && disabled.has(c);
         return `<button class="cat-chip${c === this._catFilter ? ' active' : ''}${dis ? ' chip-disabled' : ''}" data-cat="${esc(c)}">${esc(c)}${dis ? '<span class="chip-disable-badge">禁用</span>' : ''}</button>`;
       }).join('');
       chips.querySelectorAll('.cat-chip').forEach(b => {
@@ -1683,12 +1687,12 @@ window.LoveChat = window.LoveChat || {};
           this._renderCatChips();
           this._renderMainList();
         });
-        // 系统拼词：长按八大固定分类标签 → 禁用/恢复（禁用 = 不参与拼词抽取）
-        if (isSys && LC.WORD_SYS_CATS.includes(b.dataset.cat)) {
+        // 长按分类标签 → 禁用/恢复（禁用 = 不参与抽取；主字卡/限制字卡=回复抽取，系统拼词=拼词抽取）
+        if (canToggleMod && canToggleCat(b.dataset.cat)) {
           this._attachChipLongPress(b, () => {
             lp = true;
             setTimeout(() => { lp = false; }, 400);
-          });
+          }, mod);
         }
       });
       this._renderSubCatChips();
@@ -1741,14 +1745,14 @@ window.LoveChat = window.LoveChat || {};
       return cards.filter(c => (this._subCatFilter === '') ? !c.subCat : c.subCat === this._subCatFilter);
     },
     /** 分类标签长按（500ms，移动端 touchstart + 桌面端 mousedown），触发后由回调屏蔽 click */
-    _attachChipLongPress(chip, onFire) {
+    _attachChipLongPress(chip, onFire, mod) {
       let timer = null;
       const start = () => {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
           timer = null;
           onFire();
-          this._toggleWordCatDisabled(chip.dataset.cat);
+          this._toggleCatDisabled(mod, chip.dataset.cat);
         }, 500);
       };
       const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
@@ -1762,21 +1766,30 @@ window.LoveChat = window.LoveChat || {};
       // 屏蔽移动端长按弹出的文字选择菜单
       chip.addEventListener('contextmenu', (e) => e.preventDefault());
     },
-    /** 切换系统拼词某个固定分类的禁用状态（长按分类标签触发，禁用 = 不参与抽取） */
-    _toggleWordCatDisabled(name) {
-      const arr = Array.isArray(LC.config.wordDisabledCats) ? [...LC.config.wordDisabledCats] : [];
+    /** 切换某个模块分类的禁用状态（长按分类标签触发，禁用 = 不参与抽取）
+     *  mod: 'systemWord'（拼词八大分类）/ 'main'（主字卡）/ 'restricted'（限制字卡） */
+    _toggleCatDisabled(mod, name) {
+      const key = mod === 'systemWord' ? 'wordDisabledCats'
+        : mod === 'main' ? 'mainDisabledCats'
+        : mod === 'restricted' ? 'restrictedDisabledCats' : null;
+      if (!key) return;
+      const arr = Array.isArray(LC.config[key]) ? [...LC.config[key]] : [];
       const i = arr.indexOf(name);
+      const when = mod === 'systemWord' ? '拼词时' : '回复时';
       if (i >= 0) { arr.splice(i, 1); this._toast(`已恢复「${name}」分类`); }
-      else { arr.push(name); this._toast(`已禁用「${name}」，拼词时不再抽取该分类`, 2200); }
-      LC.config.wordDisabledCats = arr;
+      else { arr.push(name); this._toast(`已禁用「${name}」，${when}不再抽取该分类`, 2200); }
+      LC.config[key] = arr;
       LC.Storage.set('config', LC.config);
       if (navigator.vibrate) try { navigator.vibrate(10); } catch (_) {}
       this._renderCatChips();
       this._renderMainList();
     },
-    /** 当前已禁用的系统拼词分类集合 */
-    _getDisabledWordCats() {
-      return new Set(Array.isArray(LC.config.wordDisabledCats) ? LC.config.wordDisabledCats : []);
+    /** 某个模块当前已禁用的分类集合 */
+    _getDisabledCats(mod) {
+      const key = mod === 'systemWord' ? 'wordDisabledCats'
+        : mod === 'main' ? 'mainDisabledCats'
+        : mod === 'restricted' ? 'restrictedDisabledCats' : null;
+      return new Set(key && Array.isArray(LC.config[key]) ? LC.config[key] : []);
     },
     _renderMainList() {
       const mod = this._activeModule;
@@ -1785,14 +1798,17 @@ window.LoveChat = window.LoveChat || {};
       const cards = this._filterBySubCat(LC.CardLibrary.search(mod, kw, cat));
       const list = $('#mainCardList');
       if (!list) return;
-      // 系统拼词：正在查看已禁用的分类 → 卡片置灰 + 顶部提示条（长按分类标签可恢复）
+      // 正在查看已禁用的分类 → 卡片置灰 + 顶部提示条（长按分类标签可恢复）
       const oldHint = document.querySelector('.cat-disabled-hint');
       if (oldHint) oldHint.remove();
-      if (mod === 'systemWord' && this._getDisabledWordCats().has(cat)) {
+      const disToggleMod = (mod === 'systemWord' || mod === 'main' || mod === 'restricted');
+      if (disToggleMod && this._getDisabledCats(mod).has(cat)) {
         list.classList.add('cat-filter-disabled');
         const hint = document.createElement('div');
         hint.className = 'cat-disabled-hint';
-        hint.textContent = '该分类已禁用，拼词时不会抽取这里的字卡。长按分类标签可恢复。';
+        hint.textContent = mod === 'systemWord'
+          ? '该分类已禁用，拼词时不会抽取这里的字卡。长按分类标签可恢复。'
+          : '该分类已禁用，回复时不会抽取这里的字卡。长按分类标签可恢复。';
         list.parentNode.insertBefore(hint, list);
       } else {
         list.classList.remove('cat-filter-disabled');

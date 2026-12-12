@@ -108,6 +108,8 @@ window.LoveChat = window.LoveChat || {};
     rumbleDelayMax: 3,        // 上限（秒）
     rumbleSurrenderChance: 0.2, // 表情大乱斗：条件满足后他每次接招的认输概率（0~1，0=永不认输）
     wordDisabledCats: [],      // 系统拼词已禁用的分类名（长按分类标签切换，禁用的分类不参与抽取）
+    mainDisabledCats: [],      // 主字卡已禁用的分类名（长按分类标签切换，禁用的分类不参与抽取）
+    restrictedDisabledCats: [], // 限制字卡已禁用的分类名（长按分类标签切换，禁用的分类不参与抽取）
     wordLogicLink: false,      // 开启逻辑关联词辅助
     restrictedMode: false,     // 限制模式：true=开启（限制字卡不参与自动抽取）；false=关闭（并入主字卡抽取）
     wordLogicLinkScope: 'all', // 逻辑关联词辅助应用范围：'all' 全部字卡 | 'word' 仅拼词 | 'main' 仅主字卡

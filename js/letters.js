@@ -70,7 +70,9 @@ LC.Letters = {
 
   /** 从主字卡抽取 N 条不重复，换行拼成信件正文 */
   _drawLetterContent(count) {
-    const all = (LC.CardLibrary.data.main || []).slice();
+    // 过滤已禁用的主字卡分类（与字卡面板长按禁用保持一致）
+    const disabledCats = new Set(Array.isArray(LC.config.mainDisabledCats) ? LC.config.mainDisabledCats : []);
+    const all = (LC.CardLibrary.data.main || []).filter(c => !disabledCats.has(c.category || '未分类'));
     if (!all.length) return '（这封信是空的…）';
     // 加权洗牌后取前 count 条（不重复）
     const weighted = [];
@@ -144,8 +146,10 @@ LC.Letters = {
     return letter;
   },
 
-  /** 他回我信（内部调用：从 pendingReplies 到期触发） */
-  async _generateReply(replyToId) {
+  /** 他回我信（内部调用：从 pendingReplies 到期触发）
+   *  scheduledTime：预定发送时刻（补发/准时触发时传入），
+   *  信件显示的 time 用预定时刻而不是"打开网站被补发"的时刻 */
+  async _generateReply(replyToId, scheduledTime) {
     const original = this.letters.find(l => l.id === replyToId);
     if (!original) return;
     const count = this._randInt(LC.config.letterReplyCountMin, LC.config.letterReplyCountMax);
@@ -154,7 +158,7 @@ LC.Letters = {
       id: this._genId(),
       type: 'received',
       content: content,
-      time: Date.now(),
+      time: scheduledTime ? Math.min(scheduledTime, Date.now()) : Date.now(),
       replyToId: replyToId,
       isReply: true,
       isProactive: false,
@@ -168,15 +172,16 @@ LC.Letters = {
     return reply;
   },
 
-  /** 他主动写信（内部调用：定时器到期触发） */
-  async _generateProactive() {
+  /** 他主动写信（内部调用：定时器到期触发）
+   *  scheduledTime：预定发送时刻，信件显示的 time 用预定时刻而非补发时刻 */
+  async _generateProactive(scheduledTime) {
     const count = this._randInt(LC.config.letterReplyCountMin, LC.config.letterReplyCountMax);
     const content = this._drawLetterContent(count);
     const letter = {
       id: this._genId(),
       type: 'received',
       content: content,
-      time: Date.now(),
+      time: scheduledTime ? Math.min(scheduledTime, Date.now()) : Date.now(),
       replyToId: null,
       isReply: false,
       isProactive: true,
@@ -201,7 +206,7 @@ LC.Letters = {
     // 检查到期回信
     const due = this._pendingReplies.filter(p => p.replyTime <= now);
     for (const p of due) {
-      await this._generateReply(p.replyToId);
+      await this._generateReply(p.replyToId, p.replyTime);
       changed = true;
     }
     if (due.length) {
@@ -214,14 +219,17 @@ LC.Letters = {
         // 连续主动写信：估算错过的周期数，全部补发
         // 用最小间隔估算最多错过多少个周期（上限 10 封，避免过多）
         const minIntervalMs = (LC.config.letterProactiveMinHours || 0.01) * 3600 * 1000;
+        // 保存最初错过的预定时刻（_generateProactive 内部会改写 _nextProactiveTime）
+        const baseTime = this._nextProactiveTime;
         let missedCount = minIntervalMs > 0 ? Math.floor((now - this._nextProactiveTime) / minIntervalMs) : 0;
         missedCount = Math.min(missedCount, 10); // 上限
         for (let i = 0; i <= missedCount; i++) {
-          await this._generateProactive();
+          // 每封补发信按原定周期错开：第 i 封的预定时刻 = 最初预定时刻 + i 个周期
+          await this._generateProactive(baseTime + i * minIntervalMs);
         }
       } else {
-        // 默认：只补发一封
-        await this._generateProactive();
+        // 默认：只补发一封（显示原定的预定时刻）
+        await this._generateProactive(this._nextProactiveTime);
       }
       changed = true;
     }
@@ -259,7 +267,7 @@ LC.Letters = {
     const now = Date.now();
     const due = this._pendingReplies.filter(p => p.replyTime <= now);
     for (const p of due) {
-      await this._generateReply(p.replyToId);
+      await this._generateReply(p.replyToId, p.replyTime);
     }
     if (due.length) {
       this._pendingReplies = this._pendingReplies.filter(p => p.replyTime > now);
@@ -270,7 +278,7 @@ LC.Letters = {
   },
 
   async _onProactiveDue() {
-    await this._generateProactive();
+    await this._generateProactive(this._nextProactiveTime);
     this._proactiveTimer = null;
     this._scheduleTimers();
   },

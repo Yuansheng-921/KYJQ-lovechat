@@ -470,7 +470,14 @@ window.LoveChat = window.LoveChat || {};
     selectRandom(module, opts = {}) {
       // module 支持字符串或数组（数组 = 合并多个模块的卡池，如 主字卡+限制字卡）
       const mods = Array.isArray(module) ? module : [module];
-      const arr = mods.flatMap(m => this.data[m] || []);
+      // 按模块过滤"已禁用的分类"（长按分类标签切换：主字卡/限制字卡；禁用的分类不参与抽取）
+      const disabledKeyOf = (m) => m === 'main' ? 'mainDisabledCats' : (m === 'restricted' ? 'restrictedDisabledCats' : null);
+      const arr = mods.flatMap(m => {
+        const list = this.data[m] || [];
+        const key = disabledKeyOf(m);
+        const dis = key && Array.isArray(LC.config[key]) ? new Set(LC.config[key]) : null;
+        return (dis && dis.size) ? list.filter(c => !dis.has(c.category || '未分类')) : list;
+      });
       if (!arr.length) return null;
       const excludeRecent = opts.excludeRecent !== false && LC.config.antiRepeat;
       const win = LC.config.antiRepeatWindow || 5;
